@@ -1,0 +1,21 @@
+[package]
+name = "e2x2-mixer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Mixer for TOPPING E2x2 OTG"
+
+[features]
+# for tests on a real device: 48V is never sent
+no-48v = ["e2x2-core/no-48v"]
+
+[dependencies]
+e2x2-core = { path = "../core" }
+tauri = { version = "=2.13.1", features = ["tray-icon"] }
+tauri-plugin-single-instance = "=2.5.5"
+tokio = { version = "=1.54.2", features = ["sync"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Globalization", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+tauri-build = "=2.8.1"

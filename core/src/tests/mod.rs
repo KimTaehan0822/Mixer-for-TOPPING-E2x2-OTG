@@ -7,6 +7,7 @@ mod files;
 mod names;
 mod protocol;
 mod state;
+mod web;
 mod workspace;
 mod world;
 

@@ -23,13 +23,17 @@ pub enum SaveError {
 	Failed(String),
 }
 
+/// Whether the workspace `name` is the file the app has open; Windows file names ignore case.
+pub fn is_open(open: &Path, topping: &Path, name: &str) -> bool {
+	open.to_string_lossy().to_lowercase() == path_of(topping, name).to_string_lossy().to_lowercase()
+}
+
 /// Writes the values and names as workspace `name` and returns the text. `open` is the workspace the app has open.
 pub fn save_workspace(s: &MixerState, names: &ItemNames, topping: &Path, open: Option<&Path>, name: &str, app_closed: bool) -> Result<String, SaveError> {
 	let failed = |e: std::io::Error| SaveError::Failed(e.to_string());
 	let path = path_of(topping, name);
-	let same = |a: &Path| a.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase();
 	let open = open.ok_or(SaveError::NoTemplate)?;
-	if !app_closed && same(open) {
+	if !app_closed && is_open(open, topping, name) {
 		return Err(SaveError::InUse);
 	}
 	let template = std::fs::read_to_string(open).map_err(failed)?;

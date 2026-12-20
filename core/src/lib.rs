@@ -9,6 +9,7 @@ pub mod log;
 pub mod protocol;
 pub mod settings;
 pub mod state;
+pub mod web;
 pub mod win;
 pub mod workspace;
 pub mod world;

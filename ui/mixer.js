@@ -21,10 +21,13 @@ export function portOf(text) {
 	const n = /^\s*\d+\s*$/.test(text) ? Number(text) : 0
 	return n >= 1024 && n <= 65535 ? n : undefined
 }
+/** The plugin runs and is not followed: only the settings work. */
+const held = (state) => state.program.plugin && state.program.relay !== 'on'
 /** What keeps the mixer from being used: the text to show, undefined when nothing does. `workspaces` is undefined until the list came. */
 export function situation(linked, state, workspaces) {
 	if (!linked || !state) return 'connecting'
-	if (state.program.plugin) return 'pluginRunning'
+	const p = state.program
+	if (p.plugin && p.relay !== 'on') return { 'port-busy': 'pluginPortBusy', old: 'pluginOld' }[p.relay] ?? 'pluginRunning'
 	if (!state.online) return 'offline'
 	if (!state.loaded) return workspaces?.length === 0 ? 'noWorkspaces' : 'notLoaded'
 }
@@ -535,7 +538,8 @@ function start() {
 		const line = (text, { bad = false, small, buttons = [] } = {}) => h('div', { class: `notice${bad ? ' bad' : ''}` }, h('p', {}, text, ...(small ? [h('small', {}, small)] : [])), ...buttons)
 		const now = situation(linked, state, workspaces)
 		const list = now ? [line(t(now), { bad: now === 'connecting' || now === 'offline' })] : []
-		if (now === 'connecting' || now === 'pluginRunning') return list
+		if (now === 'connecting' || now?.startsWith('plugin')) return list
+		if (state.program.relay === 'on') list.push(line(t('pluginLinked')))
 		if (state.program.dock.state === 'port-busy') list.push(line(t('dockBusy'), { buttons: [button(t('settings'), settingsDialog)] }))
 		const { running, block, closedAt, error } = state.app
 		if (editing) list.push(line(t('editNote'), { small: running ? t('editApp') : undefined }))
@@ -655,9 +659,9 @@ function start() {
 		})
 		const header = h('header', { class: 'top' }, h('h1', {}, t('title')), picker,
 			button(t('load'), () => picker.value && act({ op: 'workspace', action: 'load', name: picker.value })), button(t('save'), () => saveDialog(picker.value)), which, edit, blockButton, button(t('settings'), settingsDialog))
-		// while the plugin runs, only the settings work
+		// while the plugin runs and is not followed, only the settings work
 		const loadSave = [...header.querySelectorAll('button')].slice(0, 2)
-		add(() => [picker, ...loadSave, edit, blockButton].forEach((el) => (el.disabled = state.program.plugin)))
+		add(() => [picker, ...loadSave, edit, blockButton].forEach((el) => (el.disabled = held(state))))
 
 		const heads = MIXES.map((m, i) => {
 			const outputs = h('span', { class: 'to' })
@@ -711,11 +715,11 @@ function start() {
 	}
 
 	function paint() {
-		if (state?.program.plugin) editing = false
+		if (state && held(state)) editing = false
 		const usable = linked && !!state?.online && state.loaded
 		main.inert = !usable
 		if (!usable && dialog?.className) dialog.close() // the ones that change mixer values (they carry a class)
-		const key = JSON.stringify([situation(linked, state, workspaces), state?.program.dock.state, editing, state?.namesFailed, state?.app, Date.now() - state?.app.closedAt < 30_000])
+		const key = JSON.stringify([situation(linked, state, workspaces), state?.program.relay, state?.program.dock.state, editing, state?.namesFailed, state?.app, Date.now() - state?.app.closedAt < 30_000])
 		if (key !== noticed) {
 			noticed = key
 			noticeBox.replaceChildren(...notices())

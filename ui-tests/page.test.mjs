@@ -21,7 +21,7 @@ test('the page asks only for texts that exist, and no text is left over', () => 
 	const src = read('mixer.js')
 	const used = new Set([...src.matchAll(/\bt\('([^']+)'/g)].map((m) => m[1]))
 	for (const m of src.matchAll(/\bt\(`([\w-]+)\$\{/g)) for (const k of Object.keys(TEXT)) if (k.startsWith(m[1])) used.add(k)
-	for (const k of ['connecting', 'pluginRunning', 'offline', 'noWorkspaces', 'notLoaded']) used.add(k) // from situation()
+	for (const k of ['connecting', 'pluginRunning', 'pluginPortBusy', 'pluginOld', 'offline', 'noWorkspaces', 'notLoaded']) used.add(k) // from situation()
 	for (const k of used) assert.ok(k in TEXT, k)
 	for (const k of Object.keys(TEXT)) assert.ok(used.has(k), `unused: ${k}`)
 })
@@ -33,9 +33,9 @@ test('every refusal of the program has its text', () => {
 	for (const c of codes) assert.ok(`error-${c}` in TEXT, c)
 })
 
-test('only the two texts about the plugin speak of Stream Deck', () => {
+test('only the texts about the plugin speak of Stream Deck', () => {
 	const found = Object.keys(TEXT).filter((k) => TEXT[k].some((x) => /Stream ?Deck|스트림덱|plugin|플러그인|プラグイン/i.test(x)))
-	assert.deepEqual(found.sort(), ['error-plugin-running', 'pluginRunning'])
+	assert.deepEqual(found.sort(), ['error-plugin-running', 'pluginLinked', 'pluginOld', 'pluginPortBusy', 'pluginRunning'])
 })
 
 test('portOf: only whole numbers that the program takes', () => {
@@ -48,6 +48,11 @@ test('situation: what the first notice is about', () => {
 	assert.equal(situation(false, state(), []), 'connecting')
 	assert.equal(situation(true, undefined, undefined), 'connecting')
 	assert.equal(situation(true, state({ online: false, loaded: false, program: { plugin: true } }), []), 'pluginRunning')
+	assert.equal(situation(true, state({ online: false, loaded: false, program: { plugin: true, relay: 'port-busy' } }), []), 'pluginPortBusy')
+	assert.equal(situation(true, state({ online: false, loaded: false, program: { plugin: true, relay: 'old' } }), []), 'pluginOld')
+	// followed: the plugin's values count like ours
+	assert.equal(situation(true, state({ online: false, program: { plugin: true, relay: 'on' } }), []), 'offline')
+	assert.equal(situation(true, state({ program: { plugin: true, relay: 'on' } }), []), undefined)
 	assert.equal(situation(true, state({ online: false, loaded: false }), []), 'offline')
 	assert.equal(situation(true, state({ loaded: false }), []), 'noWorkspaces')
 	assert.equal(situation(true, state({ loaded: false }), undefined), 'notLoaded') // the list is still on its way

@@ -1,2 +1,9 @@
 target/
 node_modules/
+# Files the TOPPING app writes into its working folder when started from here
+/E1X2_OTG/
+/E2X2_OTG/
+/E4X4/
+/E8x8_PRE/
+/TPwork/
+/*.TPconfig

@@ -1,6 +1,6 @@
 import { TEXT } from './i18n.js'
 
-// The mixer screen. It keeps no values of its own: the plugin sends them, the screen draws them and sends what the user does.
+// The mixer screen. It keeps no values of its own: the program sends them, the screen draws them and sends what the user does.
 
 const MIN = -60
 const MAX = 12
@@ -15,6 +15,19 @@ export function parseDb(text) {
 
 /** The first of `names` that is in the list (Windows file names ignore case), or '': a name nobody chose would load the wrong values. */
 export const chooseWorkspace = (list, names) => names.map((name) => list.find((n) => n.toLowerCase() === name?.toLowerCase())).find(Boolean) ?? ''
+
+/** A port number the program takes, else undefined. */
+export function portOf(text) {
+	const n = /^\s*\d+\s*$/.test(text) ? Number(text) : 0
+	return n >= 1024 && n <= 65535 ? n : undefined
+}
+/** What keeps the mixer from being used: the text to show, undefined when nothing does. `workspaces` is undefined until the list came. */
+export function situation(linked, state, workspaces) {
+	if (!linked || !state) return 'connecting'
+	if (state.program.plugin) return 'pluginRunning'
+	if (!state.online) return 'offline'
+	if (!state.loaded) return workspaces?.length === 0 ? 'noWorkspaces' : 'notLoaded'
+}
 
 const POINTS = [[0, 1], [-6, 0.84], [-12, 0.68], [-24, 0.44], [-60, 0]]
 /** Bar length 0..1 for a level in dBFS, on the scale the keys use. */
@@ -42,7 +55,7 @@ const SEND_MS = 30
 const HOLD_MS = 300
 
 /** Sends the changes of each control: one at a time, at most one per 30 ms, always ending with the last value.
- *  While a control is held, and 300 ms after its last send, the plugin's values must not move it (holds). */
+ *  While a control is held, and 300 ms after its last send, the program's values must not move it (holds). */
 export function makeSender(send, { now = Date.now, later = setTimeout, onFree = () => {} } = {}) {
 	const all = new Map()
 	const of = (key) => {
@@ -141,11 +154,11 @@ function start() {
 	let language = LANGUAGES.find((l) => navigator.language.startsWith(l)) ?? 'en'
 	const t = (key) => TEXT[key][LANGUAGES.indexOf(language)]
 
-	/** The plugin's last word; undefined until it first speaks. */
+	/** The program's last word; undefined until it first speaks. */
 	let state
 	let linked = false
 	let levels = []
-	let workspaces = []
+	let workspaces
 	/** A name just saved: the list selects it once it has it. */
 	let savedName
 	let mixTab
@@ -457,15 +470,73 @@ function start() {
 		})
 	}
 
+	/** It has no class, so it also works without the device and beside the plugin. */
+	function settingsDialog() {
+		if (!state) return
+		openDialog(t('settings'), (add, close) => {
+			const send = (body) => act({ op: 'settings', ...body })
+			const row = (label, control, note) => h('div', { class: 'set' }, h('span', {}, label), control, ...(note ? [h('small', {}, note)] : []))
+
+			const language = h('select', { class: 'field', 'aria-label': t('settingsLanguage') }, ...[['auto', t('languageAuto')], ['ko', '한국어'], ['en', 'English'], ['ja', '日本語']].map(([value, text]) => h('option', { value }, text)))
+			language.addEventListener('change', () => send({ language: language.value }).then((ok) => ok || dialogPaint?.()))
+			add(() => (language.value = state.program.language))
+
+			const start = h('button', { type: 'button', class: 't', 'aria-label': t('settingsStart'), on: { click: () => send({ autostart: !state.program.autostart }) } })
+			add(() => {
+				start.setAttribute('aria-pressed', state.program.autostart)
+				start.textContent = state.program.autostart ? t('blockOn') : t('blockOff')
+			})
+
+			const address = h('input', { class: 'field', readonly: true, 'aria-label': t('settingsDock') })
+			const copy = button(t('copy'), async () => {
+				try {
+					await navigator.clipboard.writeText(address.value)
+					toast(t('copied'))
+				} catch {
+					address.focus()
+					address.select()
+				}
+			})
+			const port = h('input', { class: 'field', inputmode: 'numeric', maxlength: 5, 'aria-label': t('settingsPort'), autocomplete: 'off' })
+			const shown = () => String(state.program.dock.port)
+			const setPort = () => {
+				if (port.value === shown()) return
+				const n = portOf(port.value)
+				if (n) send({ port: n }).then((ok) => ok || dialogPaint?.())
+				else port.setAttribute('aria-invalid', 'true')
+			}
+			port.addEventListener('input', () => port.removeAttribute('aria-invalid'))
+			port.addEventListener('keydown', (e) => e.key === 'Enter' && setPort())
+			port.addEventListener('blur', setPort)
+			const busy = h('p', { class: 'warn', role: 'status' }, t('dockBusy'))
+			let drawn
+			add(() => {
+				address.value = `http://127.0.0.1:${shown()}/`
+				busy.hidden = state.program.dock.state !== 'port-busy'
+				if (drawn === shown()) return // keeps what is being typed
+				port.value = drawn = shown()
+			})
+
+			return [
+				row(t('settingsLanguage'), language),
+				row(t('settingsStart'), start, t('settingsStartNote')),
+				row(t('settingsDock'), h('div', { class: 'pair' }, address, copy)),
+				row(t('settingsPort'), port, t('settingsPortNote')), busy,
+				h('div', { class: 'about' }, h('b', {}, t('about')), h('p', {}, `${t('version')} ${state.program.version}`), h('p', {}, t('unofficial')), h('p', {}, t('licenses'))),
+				ending(button(t('close'), close)),
+			]
+		}).dataset.settings = ''
+	}
+
 	// --- the page ---
 
 	/** One line of what is going on, with its buttons; the most pressing first. */
 	function notices() {
 		const line = (text, { bad = false, small, buttons = [] } = {}) => h('div', { class: `notice${bad ? ' bad' : ''}` }, h('p', {}, text, ...(small ? [h('small', {}, small)] : [])), ...buttons)
-		if (!linked || !state) return [line(t('connecting'), { bad: true })]
-		const list = []
-		if (!state.online) list.push(line(t('offline'), { bad: true }))
-		else if (!state.loaded) list.push(line(t('notLoaded')))
+		const now = situation(linked, state, workspaces)
+		const list = now ? [line(t(now), { bad: now === 'connecting' || now === 'offline' })] : []
+		if (now === 'connecting' || now === 'pluginRunning') return list
+		if (state.program.dock.state === 'port-busy') list.push(line(t('dockBusy'), { buttons: [button(t('settings'), settingsDialog)] }))
 		const { running, block, closedAt, error } = state.app
 		if (editing) list.push(line(t('editNote'), { small: running ? t('editApp') : undefined }))
 		if (state.namesFailed) list.push(line(t('namesFailed'), { bad: true }))
@@ -556,6 +627,7 @@ function start() {
 	}
 
 	function build() {
+		const settings = dialog && 'settings' in dialog.dataset // a new language: the dialog comes back in it
 		dialog?.close()
 		paints = []
 		meters = []
@@ -582,7 +654,10 @@ function start() {
 			which.hidden = editing || !Object.keys(state?.names ?? {}).length // nothing to switch
 		})
 		const header = h('header', { class: 'top' }, h('h1', {}, t('title')), picker,
-			button(t('load'), () => picker.value && act({ op: 'workspace', action: 'load', name: picker.value })), button(t('save'), () => saveDialog(picker.value)), which, edit, blockButton)
+			button(t('load'), () => picker.value && act({ op: 'workspace', action: 'load', name: picker.value })), button(t('save'), () => saveDialog(picker.value)), which, edit, blockButton, button(t('settings'), settingsDialog))
+		// while the plugin runs, only the settings work
+		const loadSave = [...header.querySelectorAll('button')].slice(0, 2)
+		add(() => [picker, ...loadSave, edit, blockButton].forEach((el) => (el.disabled = state.program.plugin)))
 
 		const heads = MIXES.map((m, i) => {
 			const outputs = h('span', { class: 'to' })
@@ -621,9 +696,14 @@ function start() {
 		listWorkspaces()
 		paint()
 		meters.forEach((f) => f())
+		if (settings) {
+			settingsDialog()
+			dialog.querySelector('select').focus()
+		}
 	}
 
 	function listWorkspaces() {
+		if (!workspaces) return
 		const chosen = chooseWorkspace(workspaces, [savedName, picker.value, state?.workspace])
 		if (chosen && chosen.toLowerCase() === savedName?.toLowerCase()) savedName = undefined
 		picker.replaceChildren(h('option', { value: '', disabled: true, hidden: true }, t('pick')), ...workspaces.map((n) => h('option', { value: n }, n)))
@@ -631,10 +711,11 @@ function start() {
 	}
 
 	function paint() {
+		if (state?.program.plugin) editing = false
 		const usable = linked && !!state?.online && state.loaded
 		main.inert = !usable
 		if (!usable && dialog?.className) dialog.close() // the ones that change mixer values (they carry a class)
-		const key = JSON.stringify([linked, state?.online, state?.loaded, editing, state?.namesFailed, state?.app, Date.now() - state?.app.closedAt < 30_000])
+		const key = JSON.stringify([situation(linked, state, workspaces), state?.program.dock.state, editing, state?.namesFailed, state?.app, Date.now() - state?.app.closedAt < 30_000])
 		if (key !== noticed) {
 			noticed = key
 			noticeBox.replaceChildren(...notices())
@@ -655,7 +736,7 @@ function start() {
 				language = state.language
 				return build()
 			}
-			if (state.workspace !== loaded) picker.value = chooseWorkspace(workspaces, [state.workspace, picker.value])
+			if (state.workspace !== loaded) picker.value = chooseWorkspace(workspaces ?? [], [state.workspace, picker.value])
 			paint()
 		})
 		source.addEventListener('meters', (e) => {
@@ -666,6 +747,7 @@ function start() {
 		source.addEventListener('workspaces', (e) => {
 			workspaces = JSON.parse(e.data)
 			listWorkspaces()
+			paint()
 		})
 		source.addEventListener('error', () => {
 			linked = false

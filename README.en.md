@@ -35,7 +35,7 @@ While the TOPPING app is running, its values and the mixer's can differ. It is b
 
 ### Tray
 
-After its window closes, the program stays in the tray at the right of the taskbar. **Left-click** the icon to open the window; **right-click** it for **Quit**. With **Start with Windows** in **Settings**, the program starts in the tray without a window.
+After its window closes, the program stays in the tray at the right of the taskbar. **Left-click** the icon to open the window; **right-click** it for **Quit**. A first install turns on **Start with Windows**, so the program starts in the tray without a window each time Windows starts. Turn it off in **Settings** if you do not want that; installing a newer version over it keeps your choice.
 
 ### In OBS
 

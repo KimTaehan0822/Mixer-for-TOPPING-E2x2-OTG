@@ -135,7 +135,10 @@ pub struct Engine {
 
 impl Engine {
 	pub fn new(folders: Folders, world: Box<dyn World>, windows_locale: String) -> (Self, watch::Receiver<Shared>) {
-		let mixer = Mixer::new(folders, world, 0);
+		let mut mixer = Mixer::new(folders, world, 0);
+		if let Ok(exe) = std::env::current_exe() {
+			crate::web::fix_autostart(&mut mixer, &exe, |p| p.exists());
+		}
 		let (shared, rx) = watch::channel(share(&mixer.settings, &windows_locale));
 		let engine = Self {
 			mixer,

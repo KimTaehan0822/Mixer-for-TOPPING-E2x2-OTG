@@ -250,12 +250,35 @@ fn settings(m: &mut Mixer, b: &Value) -> Checked<()> {
 	Ok(())
 }
 
+fn own_entry(exe: &std::path::Path) -> RunEntry {
+	RunEntry { kind: RunKind::String, value: format!("\"{}\" --tray", exe.display()) }
+}
+
+/// Points an existing autostart entry at this program when the file it names is gone: installed into
+/// another folder, or the Windows user folder renamed, Windows would start nothing at logon.
+/// A copy that still exists keeps the entry, so a test build never takes it from the installed one.
+pub fn fix_autostart(m: &mut Mixer, exe: &std::path::Path, exists: impl Fn(&std::path::Path) -> bool) {
+	let Ok(Some(entry)) = m.world.read_run(RunKey::Own) else { return };
+	let v = entry.value.trim();
+	let named = match v.strip_prefix('"') {
+		Some(rest) => rest.split('"').next().unwrap_or(rest),
+		None => v.split(" --").next().unwrap_or(v),
+	};
+	let named = std::path::Path::new(named);
+	if named.as_os_str().to_string_lossy().to_lowercase() == exe.as_os_str().to_string_lossy().to_lowercase() || exists(named) {
+		return;
+	}
+	match m.world.write_run(RunKey::Own, &own_entry(exe)) {
+		Ok(()) => log(&format!("autostart moved from {} to this program", named.display())),
+		Err(e) => log(&format!("autostart could not be moved to this program: {e}")),
+	}
+}
+
 /// Windows' own autostart entry is the setting.
 fn autostart(m: &mut Mixer, on: bool) -> Checked<()> {
 	if on {
 		let exe = std::env::current_exe().map_err(failed)?;
-		let entry = RunEntry { kind: RunKind::String, value: format!("\"{}\" --tray", exe.display()) };
-		m.world.write_run(RunKey::Own, &entry).map_err(failed)
+		m.world.write_run(RunKey::Own, &own_entry(&exe)).map_err(failed)
 	} else if m.world.read_run(RunKey::Own).map_err(failed)?.is_some() {
 		m.world.remove_run(RunKey::Own).map_err(failed)
 	} else {

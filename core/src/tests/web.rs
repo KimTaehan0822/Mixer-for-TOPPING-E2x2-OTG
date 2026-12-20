@@ -414,3 +414,21 @@ fn the_view_says_null_for_silence_and_names_the_open_workspace() {
 	t.m.conn = Connection::new();
 	assert_eq!(t.view()["online"], false);
 }
+
+#[test]
+fn autostart_follows_the_program_when_its_old_file_is_gone() {
+	let mut t = T::ready();
+	let entry = |v: &str| Some(RunEntry { kind: RunKind::String, value: v.into() });
+	let here = std::path::Path::new(r"C:\Users\김탄\AppData\Local\새 폴더\e2x2-mixer.exe");
+	fix_autostart(&mut t.m, here, |_| false);
+	assert_eq!(t.w.lock().own_run, None, "off stays off");
+	t.w.lock().own_run = entry(r#""C:\Users\Old\AppData\Local\Mixer for TOPPING E2x2 OTG\e2x2-mixer.exe" --tray"#);
+	fix_autostart(&mut t.m, here, |_| true);
+	assert_eq!(t.w.lock().calls, Vec::<String>::new(), "another copy that still exists keeps the entry");
+	fix_autostart(&mut t.m, here, |_| false);
+	assert_eq!(t.w.lock().own_run, entry(r#""C:\Users\김탄\AppData\Local\새 폴더\e2x2-mixer.exe" --tray"#));
+	t.w.lock().calls.clear();
+	t.w.lock().own_run = entry(r#""c:\users\김탄\appdata\local\새 폴더\E2X2-MIXER.EXE" --tray"#);
+	fix_autostart(&mut t.m, here, |_| false);
+	assert_eq!(t.w.lock().calls, Vec::<String>::new(), "the same file in other letter case is left alone");
+}

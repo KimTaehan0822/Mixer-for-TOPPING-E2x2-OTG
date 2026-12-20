@@ -33,6 +33,8 @@ export function situation(linked, state, workspaces) {
 }
 
 const POINTS = [[0, 1], [-6, 0.84], [-12, 0.68], [-24, 0.44], [-60, 0]]
+/** The marks under every meter: dB and where the bar reaches it. */
+export const SCALE = [-24, -12, -6, 0].map((db) => [db, levelOf(db)])
 /** Bar length 0..1 for a level in dBFS, on the scale the keys use. */
 export function levelOf(db) {
 	if (db === null || db <= -60) return 0
@@ -348,7 +350,12 @@ function start() {
 			const text = meterText(levels[index * 2], levels[index * 2 + 1])
 			if (reading.textContent !== text) reading.textContent = text
 		})
-		return h('div', { class: 'meter', 'aria-hidden': 'true' }, ...bars, reading)
+		const scale = h('div', { class: 'scale' }, ...SCALE.map(([db, at]) => {
+			const mark = h('span', db === -6 ? { class: 'minor' } : {}, String(db))
+			mark.style.setProperty('--at', at)
+			return mark
+		}))
+		return h('div', { class: 'meter', 'aria-hidden': 'true' }, ...bars, reading, scale)
 	}
 
 	// --- dialogs ---

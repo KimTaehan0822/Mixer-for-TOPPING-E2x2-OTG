@@ -4,7 +4,7 @@ import test from 'node:test'
 
 const DIR = '../ui/'
 const { TEXT } = await import(DIR + 'i18n.js')
-const { chooseWorkspace, levelOf, makeConfirm, meterText, makeSender, parseDb, portOf, situation } = await import(DIR + 'mixer.js')
+const { SCALE, chooseWorkspace, levelOf, makeConfirm, meterText, makeSender, parseDb, portOf, situation } = await import(DIR + 'mixer.js')
 const read = (f) => readFileSync(new URL(DIR + f, import.meta.url), 'utf8')
 
 test('every text has Korean, English and Japanese', () => {
@@ -85,6 +85,10 @@ test('meterText: the louder side, silence as -∞', () => {
 	assert.equal(meterText(2, 1.5), '+2.0 dB')
 	assert.equal(meterText(null, null), '-∞ dB')
 	assert.equal(meterText(undefined, undefined), '-∞ dB') // before the first meters came
+})
+
+test('the marks beside a meter sit where the bar reaches that level', () => {
+	assert.deepEqual(SCALE.map(([db, at]) => [db, at]), [[-24, 0.44], [-12, 0.68], [-6, 0.84], [0, 1]])
 })
 
 test('levelOf: the scale of the keys', () => {

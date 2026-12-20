@@ -10,8 +10,9 @@ use crate::settings::{Settings, WindowPlace};
 use crate::state::MixerState;
 use crate::web::{Dock, Hub, Mixer, Refusal, run_command, state_view};
 use crate::workspace::{Names, OpenWorkspace, Watch, list_workspaces, name_of, parse_workspace};
-use crate::world::World;
+use crate::world::{Plugin, World};
 use serde_json::{Value, json};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread::JoinHandle;
@@ -72,6 +73,10 @@ pub fn choose_start(app_running: bool, own: Option<Saved>, plugin: Option<Saved>
 	}
 }
 
+fn saved_time(folders: &[PathBuf; 2]) -> Option<f64> {
+	load_saved(folders).map(|s| s.saved_at)
+}
+
 pub enum Msg {
 	Command(Value, oneshot::Sender<Result<(), Refusal>>),
 	/// A screen opened; it gets the messages as Server-Sent Events.
@@ -104,6 +109,11 @@ pub struct Engine {
 	/// Whether someone looked for the plugin yet, and since when it is gone.
 	looked: bool,
 	gone_since: Option<u64>,
+	/// The device was ours at least once.
+	started: bool,
+	/// The plugin was really seen since the device was ours last, and the time of its file when we let go.
+	plugin_ran: bool,
+	plugin_saved: Option<f64>,
 	app_running: bool,
 	look_at: u64,
 	reconnect_at: u64,
@@ -125,6 +135,9 @@ impl Engine {
 			shared,
 			looked: false,
 			gone_since: None,
+			started: false,
+			plugin_ran: false,
+			plugin_saved: None,
 			app_running: true,
 			look_at: 0,
 			reconnect_at: 0,
@@ -191,7 +204,7 @@ impl Engine {
 			m.autosave.stop(m.conn.rev, m.conn.loaded, &m.conn.state, &m.folders.own);
 			m.names.flush();
 		}
-		m.conn.detach();
+		m.conn.finish();
 	}
 
 	fn look(&mut self, now: u64) {
@@ -199,21 +212,25 @@ impl Engine {
 		let seen = m.world.look();
 		self.app_running = seen.topping.unwrap_or(true);
 		let first = !std::mem::replace(&mut self.looked, true);
-		if seen.plugin {
+		if seen.plugin != Plugin::No {
 			self.gone_since = None;
 			if !m.plugin_running {
-				log("the Stream Deck plugin runs: the device is left to it");
+				log(&format!("the device is left to the Stream Deck plugin: {:?}", seen.plugin));
 				m.conn.detach();
-				m.autosave.discard();
 				m.plugin_running = true;
 				m.names.flush();
+				self.plugin_saved = saved_time(&m.folders.plugin);
+			}
+			if seen.plugin == Plugin::Running && !std::mem::replace(&mut self.plugin_ran, true) {
+				m.autosave.discard();
 			}
 			return;
 		}
 		if m.plugin_running {
 			let since = *self.gone_since.get_or_insert(now);
 			if first || now - since >= PLUGIN_GONE_MS {
-				self.start(!first, now);
+				let ran = std::mem::take(&mut self.plugin_ran) || (self.started && saved_time(&m.folders.plugin) != self.plugin_saved);
+				if self.started && !ran { self.go_on(now) } else { self.start(ran, now) }
 			}
 		} else if seen.topping.is_some() && m.guard.tick(self.app_running, m.world.as_mut()) {
 			self.app_running = false;
@@ -221,8 +238,20 @@ impl Engine {
 		}
 	}
 
+	/// It was never the plugin, only a look that failed: our values still count, also one that was not saved yet.
+	fn go_on(&mut self, now: u64) {
+		let m = &mut self.mixer;
+		log("no plugin ran: going on");
+		if let Some(port) = m.world.open_device() {
+			m.conn.attach(port, true, now);
+		}
+		m.plugin_running = false;
+		self.reconnect_at = now + RECONNECT_MS;
+	}
+
 	/// Takes the values that count, then the device. Everything is read anew: files may have changed meanwhile.
 	fn start(&mut self, after_plugin: bool, now: u64) {
+		self.started = true;
 		let m = &mut self.mixer;
 		let own = &m.folders.own.clone();
 		let chosen = choose_start(self.app_running, load_saved(own), load_saved(&m.folders.plugin), after_plugin, OpenFile::read(&mut m.open));

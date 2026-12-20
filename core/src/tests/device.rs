@@ -77,6 +77,19 @@ fn dropping_the_port_discards_the_rest() {
 }
 
 #[test]
+fn finishing_writes_the_rest_first() {
+	let hid = FakeHid::default();
+	let (mut port, rx) = open(&hid);
+	port.send(&volumes(138));
+	port.finish();
+	assert_eq!(hid.written.lock().unwrap().len(), 138);
+	port.send(&volumes(1));
+	drop(port);
+	assert_eq!(hid.written.lock().unwrap().len(), 138);
+	assert!(rx.recv().is_err(), "the device is not gone");
+}
+
+#[test]
 fn a_write_or_read_error_reports_gone_once() {
 	for read in [false, true] {
 		let hid = FakeHid::default();

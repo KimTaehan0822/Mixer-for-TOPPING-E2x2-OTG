@@ -5,7 +5,7 @@ use e2x2_core::device::DeviceEvent;
 use e2x2_core::engine::{Engine, Msg, spawn};
 use e2x2_core::files::Folders;
 use e2x2_core::web::{Dock, open_window_port, serve};
-use e2x2_core::world::FakeWorld;
+use e2x2_core::world::{FakeWorld, Plugin};
 use std::time::Duration;
 
 const WORKSPACE: &str = include_str!("../tests/fixtures/workspace.TPwork");
@@ -38,7 +38,9 @@ async fn main() {
 		std::fs::write(folders.topping.join("sound_card_workspace_file.TPconfig"), r#"{"LastWorkspaceOpened_E2x2_OTG":"Streaming"}"#).expect("a temp file");
 	}
 	let world = FakeWorld::new();
-	world.lock().plugin = has("--plugin");
+	if has("--plugin") {
+		world.lock().plugin = Plugin::Running;
+	}
 	world.lock().topping = Some(has("--topping"));
 	let (engine, _shared) = Engine::new(folders, Box::new(world), "ko-KR".into());
 	let (tx, rx) = std::sync::mpsc::channel();

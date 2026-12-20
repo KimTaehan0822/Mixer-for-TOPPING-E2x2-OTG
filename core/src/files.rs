@@ -1,6 +1,6 @@
 //! The program's own small files. Each is kept in two folders, so one broken or unreadable copy loses nothing.
 use crate::log::log;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -39,8 +39,15 @@ pub fn saved_at(path: &Path) -> io::Result<f64> {
 
 /// Writes through `tmp` and swaps it in, so a crash never leaves half a file.
 pub fn replace(path: &Path, tmp: &Path, text: &str) -> io::Result<()> {
-	std::fs::write(tmp, text)?;
+	write_through(tmp, text)?;
 	std::fs::rename(tmp, path)
+}
+
+/// The text is on the disk when this returns: otherwise a power failure after the rename can leave an empty file.
+pub(crate) fn write_through(path: &Path, text: &str) -> io::Result<()> {
+	let mut f = std::fs::File::create(path)?;
+	f.write_all(text.as_bytes())?;
+	f.sync_all()
 }
 
 /// The readable copies with their file times, newest first.

@@ -21,7 +21,8 @@ pub struct Watch {
 	open_at: u64,
 	file_at: u64,
 	settle: Option<u64>,
-	own: Option<(String, u64)>,
+	/// What this program wrote and until when it counts: names can go to several files at once.
+	own: Vec<(String, u64)>,
 }
 
 fn look(path: &Option<PathBuf>) -> Look {
@@ -33,12 +34,12 @@ fn look(path: &Option<PathBuf>) -> Look {
 impl Watch {
 	pub fn new(open: &mut OpenWorkspace) -> Self {
 		let path = open.path();
-		Self { seen: look(&path), path, open_at: 0, file_at: 0, settle: None, own: None }
+		Self { seen: look(&path), path, open_at: 0, file_at: 0, settle: None, own: Vec::new() }
 	}
 
 	/// This text in the file is ours: it holds no new values, and reading them would undo unsaved changes.
 	pub fn own_write(&mut self, text: String, now: u64) {
-		self.own = Some((text, now + OWN_MS));
+		self.own.push((text, now + OWN_MS));
 	}
 
 	/// The values and the workspace name, once after each change.
@@ -61,7 +62,9 @@ impl Watch {
 		self.settle = None;
 		let path = self.path.as_ref()?;
 		let read = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|text| {
-			if self.own.take().is_some_and(|(own, until)| own == text && now < until) {
+			self.own.retain(|(_, until)| now < *until);
+			if let Some(i) = self.own.iter().position(|(own, _)| *own == text) {
+				self.own.remove(i);
 				return Ok(None);
 			}
 			parse_workspace(&text).map(Some)

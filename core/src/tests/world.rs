@@ -5,12 +5,12 @@ const CMD: &str = r#""C:\Users\x\AppData\Roaming\Elgato\StreamDeck\NodeJS\24.1.0
 
 #[test]
 fn plugin_is_found() {
-	assert!(is_plugin(None, Some(CMD)));
+	assert_eq!(is_plugin(None, Some(CMD)), Plugin::Running);
 }
 
 #[test]
 fn plugin_is_found_in_any_letter_case() {
-	assert!(is_plugin(None, Some(&CMD.to_uppercase())));
+	assert_eq!(is_plugin(None, Some(&CMD.to_uppercase())), Plugin::Running);
 }
 
 #[test]
@@ -20,15 +20,15 @@ fn another_plugin_or_a_test_run_is_not() {
 		&CMD.replace("-pluginUUID", "-x"),
 		r#"node --test C:\work\com.haeunga0822.topping-e2x2.sdPlugin\test"#,
 	] {
-		assert!(!is_plugin(Some(r"C:\Program Files\nodejs\node.exe"), Some(cmd)), "{cmd}");
+		assert_eq!(is_plugin(Some(r"C:\Program Files\nodejs\node.exe"), Some(cmd)), Plugin::No, "{cmd}");
 	}
 }
 
 #[test]
-fn unreadable_node_of_stream_deck_counts_as_running() {
-	assert!(is_plugin(Some(r"C:\Users\x\AppData\Roaming\Elgato\StreamDeck\NodeJS\24.1.0\node.exe"), None));
-	assert!(!is_plugin(Some(r"C:\Program Files\nodejs\node.exe"), None));
-	assert!(is_plugin(None, None));
+fn an_unreadable_node_is_unsure_unless_it_is_elsewhere() {
+	assert_eq!(is_plugin(Some(r"C:\Users\x\AppData\Roaming\Elgato\StreamDeck\NodeJS\24.1.0\node.exe"), None), Plugin::Unsure);
+	assert_eq!(is_plugin(Some(r"C:\Program Files\nodejs\node.exe"), None), Plugin::No);
+	assert_eq!(is_plugin(None, None), Plugin::Unsure);
 }
 
 #[test]

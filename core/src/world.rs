@@ -6,8 +6,15 @@ use serde::{Deserialize, Serialize};
 pub struct Seen {
 	/// The TOPPING app runs; None = could not be found out.
 	pub topping: Option<bool>,
-	/// The Stream Deck plugin runs (also when unsure: both must never write to the device).
-	pub plugin: bool,
+	pub plugin: Plugin,
+}
+
+/// Whether the Stream Deck plugin runs. Unsure also keeps this program away from the device: both must never write to it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Plugin {
+	No,
+	Unsure,
+	Running,
 }
 
 /// The autostart values in the registry.
@@ -40,11 +47,12 @@ pub trait World: Send {
 }
 
 /// Whether a node.exe is the Stream Deck plugin; None = could not be read.
-pub fn is_plugin(image_path: Option<&str>, command_line: Option<&str>) -> bool {
+pub fn is_plugin(image_path: Option<&str>, command_line: Option<&str>) -> Plugin {
+	let when = |yes, answer| if yes { answer } else { Plugin::No };
 	match (command_line.map(str::to_lowercase), image_path.map(str::to_lowercase)) {
-		(Some(cmd), _) => cmd.contains("com.haeunga0822.topping-e2x2.sdplugin") && cmd.contains("-pluginuuid"),
-		(None, Some(path)) => path.contains(r"\elgato\streamdeck\"),
-		(None, None) => true,
+		(Some(cmd), _) => when(cmd.contains("com.haeunga0822.topping-e2x2.sdplugin") && cmd.contains("-pluginuuid"), Plugin::Running),
+		(None, Some(path)) => when(path.contains(r"\elgato\streamdeck\"), Plugin::Unsure),
+		(None, None) => Plugin::Unsure,
 	}
 }
 
@@ -63,7 +71,7 @@ mod fake {
 
 	pub struct Fake {
 		pub topping: Option<bool>,
-		pub plugin: bool,
+		pub plugin: Plugin,
 		pub kill_works: bool,
 		pub topping_run: Option<RunEntry>,
 		pub own_run: Option<RunEntry>,
@@ -76,7 +84,7 @@ mod fake {
 		/// How often it was opened; the last one's port number.
 		pub opened: u32,
 		pub sent: Vec<Report>,
-		/// What was done, in order: kill, write, remove, open, close.
+		/// What was done, in order: kill, write, remove, open, finish, close.
 		pub calls: Vec<&'static str>,
 	}
 
@@ -84,7 +92,7 @@ mod fake {
 		pub fn new() -> Self {
 			Self(Arc::new(Mutex::new(Fake {
 				topping: Some(false),
-				plugin: false,
+				plugin: Plugin::No,
 				kill_works: true,
 				topping_run: None,
 				own_run: None,
@@ -166,6 +174,9 @@ mod fake {
 	impl Port for FakePort {
 		fn send(&mut self, reports: &[Report]) {
 			self.0.lock().sent.extend(reports);
+		}
+		fn finish(&mut self) {
+			self.0.lock().calls.push("finish");
 		}
 		fn id(&self) -> u32 {
 			self.1

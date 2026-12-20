@@ -7,6 +7,8 @@ use std::collections::HashMap;
 /// An open device. Dropping it throws away what was not written yet and closes it.
 pub trait Port: Send {
 	fn send(&mut self, reports: &[Report]);
+	/// Waits, not for long, until everything sent is written; nothing can be sent after it.
+	fn finish(&mut self);
 	/// Which opening this is, to tell late events of an earlier one.
 	fn id(&self) -> u32;
 }
@@ -50,6 +52,13 @@ impl Connection {
 		if resend {
 			self.resend();
 		}
+	}
+	/// Like detach, but what was sent still reaches the device.
+	pub fn finish(&mut self) {
+		if let Some(port) = &mut self.port {
+			port.finish();
+		}
+		self.detach();
 	}
 	pub fn detach(&mut self) {
 		self.port = None;

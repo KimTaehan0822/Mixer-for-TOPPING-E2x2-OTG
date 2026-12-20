@@ -121,13 +121,23 @@ impl T {
 		w.calls.clear();
 	}
 	fn plugin(&self, on: bool) {
-		self.w.lock().plugin = on;
+		let mut w = self.w.lock();
+		w.topping = w.topping.or(Some(false));
+		w.plugin = if on { Plugin::Running } else { Plugin::No };
+	}
+	fn unsure(&self) {
+		unsure(&self.w);
 	}
 	fn screen(&mut self) -> Screen {
 		let (tx, rx) = mpsc::channel(64);
 		self.e.handle(Msg::Join(tx), self.now);
 		Screen(rx)
 	}
+}
+/// The process list cannot be read.
+fn unsure(w: &FakeWorld) {
+	let mut w = w.lock();
+	(w.topping, w.plugin) = (None, Plugin::Unsure);
 }
 /// The autosave of this program or of the plugin, with its file time.
 fn autosaved(folders: &[PathBuf; 2], s: &MixerState, time: u64) {
@@ -283,7 +293,7 @@ fn a_renamed_sound_is_written_and_not_read_back() {
 #[test]
 fn plugin_at_launch_opens_no_device_and_writes_nothing() {
 	let mut t = T::new(|p, w| {
-		w.lock().plugin = true;
+		w.lock().plugin = Plugin::Running;
 		w.lock().topping = Some(true);
 		write_copies(&p.folders.own, "app-block.json", r#"{"enabled":true,"entry":{"kind":"String","value":"x"}}"#, false);
 	});
@@ -317,7 +327,7 @@ fn plugin_appearing_stops_everything_at_once() {
 
 #[test]
 fn a_short_gap_does_not_take_over() {
-	let mut t = T::new(|_, w| w.lock().plugin = true);
+	let mut t = T::new(|_, w| w.lock().plugin = Plugin::Running);
 	t.run(3000);
 	t.plugin(false);
 	t.run(4000);
@@ -536,4 +546,73 @@ fn the_thread_answers_and_ends() {
 	thread.join().unwrap();
 	assert_eq!(volume(&load_saved(&p.folders.own).unwrap().state), db_to_raw(-9.0));
 	assert!(!w.lock().open);
+}
+
+// --- found by the final review ---
+
+#[test]
+fn an_unsure_look_keeps_our_values_and_the_unsaved_change() {
+	let mut t = T::new(|p, _| {
+		autosaved(&p.folders.plugin, &with_out(1000.0), 1_500_000);
+		autosaved(&p.folders.own, &with_out(2000.0), 2_000_000);
+	});
+	t.run(980);
+	t.vol(-7); // not saved yet
+	let changed = t.state().clone();
+	t.forget();
+	t.unsure();
+	t.run(1000);
+	assert!(!t.w.lock().open, "it could be the plugin");
+	t.plugin(false);
+	t.run(7000);
+	assert_eq!(*t.state(), changed);
+	assert_eq!(t.sent(), state_reports(&changed));
+	assert_eq!(load_saved(&t.p.folders.own).unwrap().state, *t.state());
+}
+
+#[test]
+fn an_unsure_first_look_is_no_plugin_run() {
+	let mut t = T::new(|p, w| {
+		autosaved(&p.folders.plugin, &with_out(1000.0), 1_500_000);
+		autosaved(&p.folders.own, &with_out(2000.0), 2_000_000);
+		unsure(w);
+	});
+	t.run(2000);
+	assert_eq!(t.w.lock().opened, 0);
+	t.plugin(false);
+	t.run(7000);
+	assert_eq!(volume(t.state()), 2000.0);
+}
+
+#[test]
+fn names_for_two_workspaces_do_not_bring_old_values_back() {
+	let mut t = T::new(|_, w| w.lock().topping = Some(true));
+	t.command(json!({ "op": "name", "id": "sound.pb12", "name": "게임" })).unwrap();
+	t.command(json!({ "op": "workspace", "action": "load", "name": "Other" })).unwrap();
+	t.command(json!({ "op": "name", "id": "sound.pb12", "name": "음악" })).unwrap();
+	t.vol(-20);
+	t.run(3000);
+	t.w.lock().topping = Some(false);
+	t.run(8000);
+	assert!(t.p.read("App").contains("게임") && t.p.read("Other").contains("음악"));
+	assert_eq!(volume(t.state()), db_to_raw(-20.0));
+}
+
+#[test]
+fn values_the_plugin_saved_while_we_were_unsure_count() {
+	let mut t = T::new(|p, _| autosaved(&p.folders.own, &with_out(2000.0), 3_000_000));
+	t.unsure();
+	t.run(1100);
+	autosaved(&t.p.folders.plugin, &with_out(1000.0), 2_000_000);
+	t.plugin(false);
+	t.run(7000);
+	assert_eq!(volume(t.state()), 1000.0);
+}
+
+#[test]
+fn quitting_lets_the_device_get_the_rest_but_handing_over_does_not() {
+	let mut t = T::new(|_, _| {});
+	t.forget();
+	t.e.quit(0);
+	assert_eq!(t.w.lock().calls, ["finish", "close"]);
 }

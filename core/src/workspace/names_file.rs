@@ -3,6 +3,7 @@ use super::tpwork::{MIX_KEYS, text};
 use crate::state::{ItemId, ItemNames};
 use serde_json::{Map, Value};
 use std::io::{self, ErrorKind};
+use crate::files::write_through;
 use std::path::Path;
 
 /// Where a name is, with the name the app gives it at first.
@@ -92,7 +93,7 @@ pub fn write_names_file(path: &Path, names: &ItemNames) -> io::Result<Option<Str
 	let stem = path.file_stem().unwrap_or_default().to_string_lossy();
 	let tmp = path.with_file_name(format!(".{stem}.tmp"));
 	let write = || {
-		std::fs::write(&tmp, &next)?;
+		write_through(&tmp, &next)?;
 		std::fs::File::options().write(true).open(&tmp)?.set_modified(time)?;
 		std::fs::rename(&tmp, path)
 	};

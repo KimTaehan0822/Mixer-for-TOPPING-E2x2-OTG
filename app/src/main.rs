@@ -159,18 +159,21 @@ fn window_event(w: &Window, event: &WindowEvent) {
 	}
 }
 
-/// Saves what still waits, then ends.
+/// Saves what still waits and lets go of the device.
+fn stop(app: &AppHandle) {
+	let (done, rx) = channel();
+	if app.state::<Running>().engine.send(Msg::Quit(done)).is_ok() && rx.recv_timeout(Duration::from_secs(3)).is_err() {
+		log("stopped without an answer of the engine");
+	}
+}
+
 fn quit(app: &AppHandle) {
 	if let Some(w) = app.get_webview_window(MAIN) {
 		save_place(&w.as_ref().window());
 	}
 	let app = app.clone();
 	std::thread::spawn(move || {
-		let (done, rx) = channel();
-		let _ = app.state::<Running>().engine.send(Msg::Quit(done));
-		if rx.recv_timeout(Duration::from_secs(3)).is_err() {
-			log("quit without an answer of the engine");
-		}
+		stop(&app);
 		app.exit(0);
 	});
 }
@@ -253,9 +256,12 @@ fn main() {
 		.build(tauri::generate_context!());
 	match app {
 		// without a code it is only the last window that closed
-		Ok(app) => app.run(|_, e| {
-			if let RunEvent::ExitRequested { code: None, api, .. } = e {
-				api.prevent_exit();
+		Ok(app) => app.run(|app, e| {
+			match e {
+				RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+				// also when Windows shuts down, where nobody pressed Quit; after Quit the engine is gone and this does nothing
+				RunEvent::Exit => stop(app),
+				_ => {}
 			}
 		}),
 		Err(e) => cannot_start(&e.to_string()),

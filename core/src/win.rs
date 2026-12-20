@@ -2,17 +2,17 @@
 use crate::connection::Port;
 use crate::device::{DeviceEvent, open_e2x2, run_port};
 use crate::log::log;
-use crate::world::{RunEntry, RunKey, RunKind, Seen, World, is_plugin};
+use crate::world::{RunEntry, RunKey, RunKind, Seen, World, Plugin, is_plugin};
 use std::io::ErrorKind;
 use std::mem::{size_of, zeroed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, HANDLE, INVALID_HANDLE_VALUE, UNICODE_STRING, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, UNICODE_STRING, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
 use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows_sys::Win32::System::Threading::{
-	OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+	GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
 };
 use winreg::RegKey;
 use winreg::enums::{HKEY_CURRENT_USER, RegType};
@@ -91,11 +91,20 @@ fn session(pid: u32) -> Option<u32> {
 	(unsafe { ProcessIdToSessionId(pid, &mut id) } != 0).then_some(id)
 }
 
-fn node_is_plugin(pid: u32) -> bool {
+fn node_is_plugin(pid: u32) -> Plugin {
 	match open(pid, PROCESS_QUERY_LIMITED_INFORMATION) {
-		Ok(h) => is_plugin(image_path(&h).as_deref(), command_line(&h).as_deref()),
-		Err(ended) => !ended && session(pid) == session(std::process::id()) && is_plugin(None, None), // a service is not the plugin
+		Ok(h) => match is_plugin(image_path(&h).as_deref(), command_line(&h).as_deref()) {
+			// a process that is just ending cannot be read either
+			Plugin::Unsure if has_ended(&h) => Plugin::No,
+			answer => answer,
+		},
+		Err(false) if session(pid) == session(std::process::id()) => Plugin::Unsure,
+		Err(_) => Plugin::No, // it ended, or it is a service
 	}
+}
+fn has_ended(h: &Handle) -> bool {
+	let mut code = 0;
+	(unsafe { GetExitCodeProcess(h.0, &mut code) }) != 0 && code != STILL_ACTIVE as u32
 }
 
 /// Registry text as Windows stores it: UTF-16 with a closing zero.
@@ -130,8 +139,8 @@ impl RealWorld {
 
 impl World for RealWorld {
 	fn look(&mut self) -> Seen {
-		let Some(all) = processes(&[TOPPING, NODE]) else { return Seen { topping: None, plugin: true } };
-		Seen { topping: Some(all.iter().any(|p| p.0 == TOPPING)), plugin: all.iter().any(|p| p.0 == NODE && node_is_plugin(p.1)) }
+		let Some(all) = processes(&[TOPPING, NODE]) else { return Seen { topping: None, plugin: Plugin::Unsure } };
+		Seen { topping: Some(all.iter().any(|p| p.0 == TOPPING)), plugin: all.iter().filter(|p| p.0 == NODE).map(|p| node_is_plugin(p.1)).max().unwrap_or(Plugin::No) }
 	}
 
 	fn kill_app(&mut self) -> bool {

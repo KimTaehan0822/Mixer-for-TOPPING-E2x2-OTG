@@ -70,7 +70,7 @@ async fn start(p: Plugin) -> u16 {
 }
 
 fn shared(relay: Option<u16>) -> Shared {
-	Shared { port: 8757, language: "ko", window: None, tray_told: false, relay }
+	Shared { port: 8757, language: "ko", window: None, tray_told: false, relay, relaying: None }
 }
 
 fn next(rx: &Receiver<Msg>) -> Relayed {

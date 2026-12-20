@@ -6,7 +6,7 @@ use crate::engine::*;
 use crate::files::write_copies;
 use crate::protocol::db_to_raw;
 use crate::state::*;
-use crate::web::{Dock, Refusal};
+use crate::web::{Dock, Refusal, Relayed};
 use crate::workspace::{parse_workspace, write_workspace};
 use crate::world::*;
 use serde_json::json;
@@ -517,14 +517,14 @@ fn a_closed_screen_is_forgotten() {
 #[test]
 fn settings_reach_the_window_and_the_dock() {
 	let mut t = T::new(|_, _| {});
-	assert_eq!(*t.shared.borrow_and_update(), Shared { port: 8757, language: "ko", window: None, tray_told: false, relay: None });
+	assert_eq!(*t.shared.borrow_and_update(), Shared { port: 8757, language: "ko", window: None, tray_told: false, relay: None, relaying: None });
 	t.command(json!({ "op": "settings", "port": 9000 })).unwrap();
 	assert!(t.shared.has_changed().unwrap());
 	t.command(json!({ "op": "settings", "language": "en" })).unwrap();
 	let place = crate::settings::WindowPlace { x: 1, y: 2, width: 700, height: 800, maximized: false };
 	t.e.handle(Msg::Window(place), t.now);
 	t.e.handle(Msg::TrayTold, t.now);
-	assert_eq!(*t.shared.borrow_and_update(), Shared { port: 9000, language: "en", window: Some(place), tray_told: true, relay: None });
+	assert_eq!(*t.shared.borrow_and_update(), Shared { port: 9000, language: "en", window: Some(place), tray_told: true, relay: None, relaying: None });
 	assert_eq!(crate::settings::Settings::load(&t.p.folders.own), t.e.mixer.settings);
 	t.vol(-3);
 	t.run(100);
@@ -615,4 +615,75 @@ fn quitting_lets_the_device_get_the_rest_but_handing_over_does_not() {
 	t.forget();
 	t.e.quit(0);
 	assert_eq!(t.w.lock().calls, ["finish", "close"]);
+}
+
+// --- following the plugin ---
+
+fn relayed(t: &mut T, r: Relayed) {
+	let now = t.now;
+	t.e.handle(Msg::Relay(r), now);
+}
+
+#[test]
+fn the_plugins_port_is_followed_only_while_it_surely_runs() {
+	let mut t = T::new(|_, w| w.lock().plugin_port = Some(8756));
+	assert_eq!(t.shared.borrow_and_update().relay, None, "not running");
+	t.plugin(true);
+	t.run(1000);
+	assert_eq!(t.shared.borrow_and_update().relay, Some(8756));
+	t.unsure();
+	t.run(1000);
+	assert_eq!(t.shared.borrow_and_update().relay, None);
+}
+
+#[test]
+fn while_following_the_screens_get_the_plugins_values_with_our_program_part() {
+	let mut t = T::new(|_, w| {
+		w.lock().plugin_port = Some(8756);
+		w.lock().plugin = Plugin::Running;
+	});
+	t.run(1000);
+	let mut s = t.screen();
+	s.read(); // what a screen gets when it opens
+	relayed(&mut t, Relayed::On(8756));
+	assert_eq!(t.shared.borrow_and_update().relaying, Some(8756));
+	relayed(&mut t, Relayed::Event(8756, "state".into(), json!({ "online": true, "language": "en", "mixes": [] })));
+	relayed(&mut t, Relayed::Event(8756, "meters".into(), json!([1])));
+	relayed(&mut t, Relayed::Event(1234, "meters".into(), json!([2])));
+	t.run(1000);
+	let got = s.read();
+	let state = got.iter().rev().find(|e| e.0 == "state").unwrap().1.clone();
+	assert_eq!((state["online"].clone(), state["language"].clone()), (json!(true), json!("ko")));
+	assert_eq!((state["program"]["plugin"].clone(), state["program"]["relay"].clone()), (json!(true), json!("on")));
+	let meters: Vec<_> = got.iter().filter(|e| e.0 == "meters").map(|e| e.1.clone()).collect();
+	assert_eq!(meters, [json!([1])], "only the plugin's, and not from an old port");
+	// a setting of ours changes the state shown at once
+	t.command(json!({ "op": "settings", "language": "ja" })).unwrap();
+	t.run(500);
+	assert_eq!(s.states().last().unwrap()["language"], "ja");
+	assert_eq!(s.states().len(), 0);
+}
+
+#[test]
+fn a_lost_plugin_brings_our_own_state_back_and_an_old_one_is_told() {
+	let mut t = T::new(|_, w| {
+		w.lock().plugin_port = Some(8756);
+		w.lock().plugin = Plugin::Running;
+	});
+	t.run(1000);
+	let mut s = t.screen();
+	relayed(&mut t, Relayed::On(8756));
+	relayed(&mut t, Relayed::Event(8756, "state".into(), json!({ "online": true })));
+	t.run(500);
+	assert_eq!(s.states().last().unwrap()["program"]["relay"], "on");
+	relayed(&mut t, Relayed::Lost(8756));
+	assert_eq!(t.shared.borrow_and_update().relaying, None);
+	t.run(500);
+	assert_eq!(s.states().last().unwrap()["program"]["relay"], Value::Null);
+	relayed(&mut t, Relayed::Old(8756));
+	t.run(500);
+	assert_eq!(s.states().last().unwrap()["program"]["relay"], "old");
+	t.w.lock().plugin_port = None;
+	t.run(1000);
+	assert_eq!(s.states().last().unwrap()["program"]["relay"], "port-busy");
 }

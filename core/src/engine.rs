@@ -99,10 +99,12 @@ pub struct Shared {
 	pub tray_told: bool,
 	/// The port of the plugin's mixer screen while the plugin runs and has one.
 	pub relay: Option<u16>,
+	/// That port while it is followed: commands other than settings go there.
+	pub relaying: Option<u16>,
 }
 
 /// What changes the state on the screens without a command.
-type Mark = (u64, bool, u64, bool, AppStatus, bool);
+type Mark = (u64, bool, u64, bool, AppStatus, bool, Option<&'static str>);
 
 pub struct Engine {
 	pub mixer: Mixer,
@@ -123,6 +125,10 @@ pub struct Engine {
 	meters_at: u64,
 	list_at: u64,
 	mark: Option<Mark>,
+	/// The plugin's last state while it is followed, a port of it that has no mixer screen, and whether it has no port.
+	relay_state: Option<Value>,
+	old: Option<u16>,
+	port_busy: bool,
 	state_at: Option<u64>,
 	done: bool,
 }
@@ -147,6 +153,9 @@ impl Engine {
 			meters_at: 0,
 			list_at: 0,
 			mark: None,
+			relay_state: None,
+			old: None,
+			port_busy: false,
 			state_at: None,
 			done: false,
 		};
@@ -180,7 +189,7 @@ impl Engine {
 			}
 			Msg::Window(place) => self.keep(|s| s.window = Some(place)),
 			Msg::TrayTold => self.keep(|s| s.tray_told = true),
-			Msg::Relay(_) => {}
+			Msg::Relay(r) => self.relay(r, now),
 			Msg::Quit(done) => {
 				self.quit(now);
 				self.done = true;
@@ -216,6 +225,17 @@ impl Engine {
 		let seen = m.world.look();
 		self.app_running = seen.topping.unwrap_or(true);
 		let first = !std::mem::replace(&mut self.looked, true);
+		let follow = if seen.plugin == Plugin::Running { seen.plugin_port } else { None };
+		self.port_busy = seen.plugin == Plugin::Running && follow.is_none();
+		self.shared.send_if_modified(|s| {
+			let moved = s.relay != follow;
+			if moved {
+				(s.relay, s.relaying) = (follow, None);
+			}
+			moved
+		});
+		self.name_relay();
+		let m = &mut self.mixer;
 		if seen.plugin != Plugin::No {
 			self.gone_since = None;
 			if !m.plugin_running {
@@ -324,7 +344,7 @@ impl Engine {
 			return;
 		}
 		let m = &self.mixer;
-		let mark = (m.conn.rev, m.conn.online(), m.conn.space_rev, m.names.failed(), m.guard.status(), m.plugin_running);
+		let mark = (m.conn.rev, m.conn.online(), m.conn.space_rev, m.names.failed(), m.guard.status(), m.plugin_running, m.relay);
 		if self.mark.as_ref() != Some(&mark) {
 			self.mark = Some(mark);
 			self.show(now);
@@ -349,14 +369,73 @@ impl Engine {
 	}
 	fn push_state(&mut self) {
 		self.state_at = None;
-		let state = state_view(&mut self.mixer, &self.locale);
+		let mut state = state_view(&mut self.mixer, &self.locale);
+		if self.relaying().is_some() {
+			// the plugin's values, with what is ours
+			let Some(mut plugin) = self.relay_state.clone() else { return };
+			plugin["program"] = state["program"].take();
+			plugin["language"] = state["language"].take();
+			state = plugin;
+		}
 		self.hub.push("state", &state);
 	}
 	fn push_meters(&mut self) {
+		if self.relaying().is_some() {
+			return;
+		}
 		self.hub.push("meters", &json!(self.mixer.conn.levels()));
 	}
 	fn push_list(&mut self) {
+		if self.relaying().is_some() {
+			return;
+		}
 		self.hub.push("workspaces", &json!(list_workspaces(&self.mixer.folders.topping)));
+	}
+
+	fn relaying(&self) -> Option<u16> {
+		self.shared.borrow().relaying
+	}
+	fn name_relay(&mut self) {
+		let follow = self.shared.borrow().relay;
+		self.mixer.relay = if self.relaying().is_some() {
+			Some("on")
+		} else if follow.is_some() && self.old == follow {
+			Some("old")
+		} else if self.port_busy {
+			Some("port-busy")
+		} else {
+			None
+		};
+	}
+	fn relay(&mut self, r: Relayed, now: u64) {
+		let (follow, relaying) = (self.shared.borrow().relay, self.relaying());
+		let set = |on: Option<u16>| self.shared.send_if_modified(|s| std::mem::replace(&mut s.relaying, on) != on);
+		match r {
+			Relayed::On(port) if follow == Some(port) => {
+				set(Some(port));
+				self.old = None;
+			}
+			Relayed::Old(port) if follow == Some(port) => {
+				set(None);
+				self.old = Some(port);
+				self.relay_state = None;
+			}
+			Relayed::Lost(port) if relaying == Some(port) => {
+				set(None);
+				self.relay_state = None;
+				self.push_meters();
+				self.push_list();
+			}
+			Relayed::Event(port, event, v) if relaying == Some(port) => match event.as_str() {
+				"state" => self.relay_state = Some(v),
+				"meters" => return self.hub.push("meters", &v),
+				"workspaces" => return self.hub.push("workspaces", &v),
+				_ => return,
+			},
+			_ => return,
+		}
+		self.name_relay();
+		self.show(now);
 	}
 
 	fn keep(&mut self, f: impl FnOnce(&mut Settings)) {
@@ -365,13 +444,16 @@ impl Engine {
 		self.settings_changed();
 	}
 	fn settings_changed(&self) {
-		let next = share(&self.mixer.settings, &self.locale);
-		self.shared.send_if_modified(|s| std::mem::replace(s, next.clone()) != next);
+		let mut next = share(&self.mixer.settings, &self.locale);
+		self.shared.send_if_modified(|s| {
+			(next.relay, next.relaying) = (s.relay, s.relaying);
+			std::mem::replace(s, next.clone()) != next
+		});
 	}
 }
 
 fn share(s: &Settings, locale: &str) -> Shared {
-	Shared { port: s.port, language: s.shown(locale), window: s.window, tray_told: s.tray_told, relay: None }
+	Shared { port: s.port, language: s.shown(locale), window: s.window, tray_told: s.tray_told, relay: None, relaying: None }
 }
 
 /// Runs the engine until Quit.

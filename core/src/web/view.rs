@@ -61,6 +61,7 @@ pub fn state_view(m: &mut Mixer, windows_locale: &str) -> Value {
 			"language": m.settings.language,
 			"autostart": autostart,
 			"dock": { "port": port, "state": dock },
+			"relay": m.relay,
 		},
 	})
 }

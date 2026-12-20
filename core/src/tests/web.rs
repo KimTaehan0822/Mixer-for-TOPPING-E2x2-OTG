@@ -376,7 +376,7 @@ fn settings_are_checked_and_kept() {
 	assert_eq!(crate::settings::Settings::load(&t.p.folders.own), t.m.settings);
 	let v = t.view();
 	assert_eq!(v["language"], "ja");
-	assert_eq!(v["program"], json!({ "plugin": false, "version": "0.1.0", "language": "ja", "autostart": false, "dock": { "port": 9000, "state": "starting" } }));
+	assert_eq!(v["program"], json!({ "plugin": false, "version": "0.1.0", "language": "ja", "autostart": false, "dock": { "port": 9000, "state": "starting" }, "relay": null }));
 	t.m.dock = Dock::Busy(9000);
 	assert_eq!(t.view()["program"]["dock"], json!({ "port": 9000, "state": "port-busy" }));
 }

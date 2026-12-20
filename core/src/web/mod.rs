@@ -40,6 +40,8 @@ pub struct Mixer {
 	/// The Stream Deck plugin owns the device: nothing but the settings may change.
 	pub plugin_running: bool,
 	pub dock: Dock,
+	/// How the plugin is followed: "on", "old", "port-busy", or not at all.
+	pub relay: Option<&'static str>,
 }
 
 impl Mixer {
@@ -55,6 +57,7 @@ impl Mixer {
 			open,
 			dock: Dock::Starting(settings.port),
 			settings,
+			relay: None,
 			world,
 			autosave: Autosave::new(0),
 			plugin_running: true,

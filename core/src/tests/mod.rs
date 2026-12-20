@@ -1,10 +1,14 @@
 //! Tests never touch the real device, registry, processes or the TOPPING folder.
 mod actions;
+mod app_block;
+mod connection;
+mod device;
 mod files;
 mod names;
 mod protocol;
 mod state;
 mod workspace;
+mod world;
 
 use crate::files::Folders;
 use crate::protocol::{Report, encode};

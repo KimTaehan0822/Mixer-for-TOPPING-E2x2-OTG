@@ -12,6 +12,9 @@ fake = []
 no-48v = []
 
 [dependencies]
+http-body-util = "=0.1.5"
+hyper = { version = "=1.13.1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "=0.1.22", default-features = false, features = ["tokio"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
 encoding_rs = "=0.8.44"
 # only the Stream trait, which axum uses as well

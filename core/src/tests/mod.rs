@@ -7,6 +7,7 @@ mod engine;
 mod files;
 mod names;
 mod protocol;
+mod relay;
 mod server;
 mod state;
 mod web;

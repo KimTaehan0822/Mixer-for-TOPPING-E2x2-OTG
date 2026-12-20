@@ -517,14 +517,14 @@ fn a_closed_screen_is_forgotten() {
 #[test]
 fn settings_reach_the_window_and_the_dock() {
 	let mut t = T::new(|_, _| {});
-	assert_eq!(*t.shared.borrow_and_update(), Shared { port: 8757, language: "ko", window: None, tray_told: false });
+	assert_eq!(*t.shared.borrow_and_update(), Shared { port: 8757, language: "ko", window: None, tray_told: false, relay: None });
 	t.command(json!({ "op": "settings", "port": 9000 })).unwrap();
 	assert!(t.shared.has_changed().unwrap());
 	t.command(json!({ "op": "settings", "language": "en" })).unwrap();
 	let place = crate::settings::WindowPlace { x: 1, y: 2, width: 700, height: 800, maximized: false };
 	t.e.handle(Msg::Window(place), t.now);
 	t.e.handle(Msg::TrayTold, t.now);
-	assert_eq!(*t.shared.borrow_and_update(), Shared { port: 9000, language: "en", window: Some(place), tray_told: true });
+	assert_eq!(*t.shared.borrow_and_update(), Shared { port: 9000, language: "en", window: Some(place), tray_told: true, relay: None });
 	assert_eq!(crate::settings::Settings::load(&t.p.folders.own), t.e.mixer.settings);
 	t.vol(-3);
 	t.run(100);

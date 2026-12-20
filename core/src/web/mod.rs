@@ -1,10 +1,12 @@
 //! The mixer screen's side of the program: commands from the page and what the page gets.
 mod commands;
 mod hub;
+mod relay;
 mod server;
 mod view;
 pub use commands::*;
 pub use hub::*;
+pub use relay::*;
 pub use server::*;
 pub use view::*;
 

@@ -8,7 +8,7 @@ use crate::files::{Folders, saved_at};
 use crate::log::log;
 use crate::settings::{Settings, WindowPlace};
 use crate::state::MixerState;
-use crate::web::{Dock, Hub, Mixer, Refusal, run_command, state_view};
+use crate::web::{Dock, Hub, Mixer, Refusal, Relayed, run_command, state_view};
 use crate::workspace::{Names, OpenWorkspace, Watch, list_workspaces, name_of, parse_workspace};
 use crate::world::{Plugin, World};
 use serde_json::{Value, json};
@@ -86,6 +86,7 @@ pub enum Msg {
 	/// Where the window was left.
 	Window(WindowPlace),
 	TrayTold,
+	Relay(Relayed),
 	Quit(std::sync::mpsc::Sender<()>),
 }
 
@@ -96,6 +97,8 @@ pub struct Shared {
 	pub language: &'static str,
 	pub window: Option<WindowPlace>,
 	pub tray_told: bool,
+	/// The port of the plugin's mixer screen while the plugin runs and has one.
+	pub relay: Option<u16>,
 }
 
 /// What changes the state on the screens without a command.
@@ -177,6 +180,7 @@ impl Engine {
 			}
 			Msg::Window(place) => self.keep(|s| s.window = Some(place)),
 			Msg::TrayTold => self.keep(|s| s.tray_told = true),
+			Msg::Relay(_) => {}
 			Msg::Quit(done) => {
 				self.quit(now);
 				self.done = true;
@@ -367,7 +371,7 @@ impl Engine {
 }
 
 fn share(s: &Settings, locale: &str) -> Shared {
-	Shared { port: s.port, language: s.shown(locale), window: s.window, tray_told: s.tray_told }
+	Shared { port: s.port, language: s.shown(locale), window: s.window, tray_told: s.tray_told, relay: None }
 }
 
 /// Runs the engine until Quit.

@@ -40,3 +40,10 @@ fn registry_text_round_trips() {
 	// values without the closing zero exist
 	assert_eq!(from_wide(&[b'a', 0]), "a");
 }
+
+#[test]
+fn listener_of_takes_only_the_plugins_loopback_port() {
+	let rows = [(9, [127, 0, 0, 1], 9000), (7, [0, 0, 0, 0], 5000), (7, [127, 0, 0, 1], 8756), (7, [127, 0, 0, 1], 9100), (8, [127, 0, 0, 1], 8000)];
+	assert_eq!(listener_of(&rows, 7), Some(8756));
+	assert_eq!(listener_of(&rows, 3), None);
+}

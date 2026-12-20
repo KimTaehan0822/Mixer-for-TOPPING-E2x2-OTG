@@ -7,6 +7,8 @@ pub struct Seen {
 	/// The TOPPING app runs; None = could not be found out.
 	pub topping: Option<bool>,
 	pub plugin: Plugin,
+	/// The port the plugin's mixer screen listens on, found by its process, never by the number.
+	pub plugin_port: Option<u16>,
 }
 
 /// Whether the Stream Deck plugin runs. Unsure also keeps this program away from the device: both must never write to it.
@@ -46,6 +48,11 @@ pub trait World: Send {
 	fn open_device(&mut self) -> Option<Box<dyn Port>>;
 }
 
+/// The port a process listens on at 127.0.0.1, from (process, address, port) rows; the lowest when there are more.
+pub fn listener_of(rows: &[(u32, [u8; 4], u16)], pid: u32) -> Option<u16> {
+	rows.iter().filter(|r| r.0 == pid && r.1 == [127, 0, 0, 1]).map(|r| r.2).min()
+}
+
 /// Whether a node.exe is the Stream Deck plugin; None = could not be read.
 pub fn is_plugin(image_path: Option<&str>, command_line: Option<&str>) -> Plugin {
 	let when = |yes, answer| if yes { answer } else { Plugin::No };
@@ -72,6 +79,7 @@ mod fake {
 	pub struct Fake {
 		pub topping: Option<bool>,
 		pub plugin: Plugin,
+		pub plugin_port: Option<u16>,
 		pub kill_works: bool,
 		pub topping_run: Option<RunEntry>,
 		pub own_run: Option<RunEntry>,
@@ -93,6 +101,7 @@ mod fake {
 			Self(Arc::new(Mutex::new(Fake {
 				topping: Some(false),
 				plugin: Plugin::No,
+				plugin_port: None,
 				kill_works: true,
 				topping_run: None,
 				own_run: None,
@@ -127,7 +136,7 @@ mod fake {
 	impl World for FakeWorld {
 		fn look(&mut self) -> Seen {
 			let w = self.lock();
-			Seen { topping: w.topping, plugin: w.plugin }
+			Seen { topping: w.topping, plugin: w.plugin, plugin_port: w.plugin_port }
 		}
 		fn kill_app(&mut self) -> bool {
 			let mut w = self.lock();

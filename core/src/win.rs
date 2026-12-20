@@ -2,13 +2,15 @@
 use crate::connection::Port;
 use crate::device::{DeviceEvent, open_e2x2, run_port};
 use crate::log::log;
-use crate::world::{RunEntry, RunKey, RunKind, Seen, World, Plugin, is_plugin};
+use crate::world::{RunEntry, RunKey, RunKind, Seen, World, Plugin, is_plugin, listener_of};
 use std::io::ErrorKind;
 use std::mem::{size_of, zeroed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, UNICODE_STRING, WAIT_OBJECT_0};
+use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER};
+use windows_sys::Win32::Networking::WinSock::AF_INET;
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, NO_ERROR, ERROR_INVALID_PARAMETER, GetLastError, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, UNICODE_STRING, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
 use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows_sys::Win32::System::Threading::{
@@ -102,6 +104,25 @@ fn node_is_plugin(pid: u32) -> Plugin {
 		Err(_) => Plugin::No, // it ended, or it is a service
 	}
 }
+/// Every TCP port that is listened on: (process, address, port).
+fn listeners() -> Option<Vec<(u32, [u8; 4], u16)>> {
+	let mut size = 0u32;
+	let mut buf: Vec<u32> = Vec::new();
+	// the table can grow between the two calls
+	for _ in 0..3 {
+		let result = unsafe { GetExtendedTcpTable(buf.as_mut_ptr().cast(), &mut size, 0, AF_INET as u32, TCP_TABLE_OWNER_PID_LISTENER, 0) };
+		if result == NO_ERROR {
+			let table = unsafe { &*buf.as_ptr().cast::<MIB_TCPTABLE_OWNER_PID>() };
+			let rows = unsafe { std::slice::from_raw_parts(table.table.as_ptr(), table.dwNumEntries as usize) };
+			return Some(rows.iter().map(|r| (r.dwOwningPid, r.dwLocalAddr.to_ne_bytes(), u16::from_be(r.dwLocalPort as u16))).collect());
+		}
+		if result != ERROR_INSUFFICIENT_BUFFER {
+			return None;
+		}
+		buf = vec![0; size as usize / 4 + 1];
+	}
+	None
+}
 fn has_ended(h: &Handle) -> bool {
 	let mut code = 0;
 	(unsafe { GetExitCodeProcess(h.0, &mut code) }) != 0 && code != STILL_ACTIVE as u32
@@ -139,8 +160,12 @@ impl RealWorld {
 
 impl World for RealWorld {
 	fn look(&mut self) -> Seen {
-		let Some(all) = processes(&[TOPPING, NODE]) else { return Seen { topping: None, plugin: Plugin::Unsure } };
-		Seen { topping: Some(all.iter().any(|p| p.0 == TOPPING)), plugin: all.iter().filter(|p| p.0 == NODE).map(|p| node_is_plugin(p.1)).max().unwrap_or(Plugin::No) }
+		let Some(all) = processes(&[TOPPING, NODE]) else { return Seen { topping: None, plugin: Plugin::Unsure, plugin_port: None } };
+		let nodes: Vec<(u32, Plugin)> = all.iter().filter(|p| p.0 == NODE).map(|p| (p.1, node_is_plugin(p.1))).collect();
+		let plugin = nodes.iter().map(|n| n.1).max().unwrap_or(Plugin::No);
+		let running = nodes.iter().find(|n| n.1 == Plugin::Running).map(|n| n.0);
+		let plugin_port = running.and_then(|pid| listener_of(&listeners()?, pid));
+		Seen { topping: Some(all.iter().any(|p| p.0 == TOPPING)), plugin, plugin_port }
 	}
 
 	fn kill_app(&mut self) -> bool {

@@ -215,3 +215,8 @@ test('itemNames: the user names win, the rest keep the original; every item of t
 	assert.equal(hiddenHeard(state(['mix.0']), quiet), true) // an output plays this Mix
 	assert.equal(hiddenHeard(state(['mix.1']), quiet), false)
 })
+
+test('meters do not animate: a transition on every report keeps the window redrawing all the time', () => {
+	const css = read('mixer.css')
+	assert.doesNotMatch(css, /\.meter[^{]*\{[^}]*transition/)
+})

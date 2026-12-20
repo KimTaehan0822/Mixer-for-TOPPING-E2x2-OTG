@@ -137,6 +137,11 @@ export function hiddenHeard(state, levels) {
 
 const isOutput = (id) => !id.startsWith('lp')
 const dbText = (db) => (db === null ? '-∞ dB' : `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`)
+/** The number beside a meter: the louder side; null and a missing level are silence. */
+export function meterText(l, r) {
+	const db = Math.max(l ?? -Infinity, r ?? -Infinity)
+	return dbText(db === -Infinity ? null : Math.round(db * 10) / 10 || 0) // || 0: no -0.0
+}
 /** The louder side; null when both are silent. */
 const top = ([l, r]) => (l === null ? r : r === null ? l : Math.max(l, r))
 
@@ -337,8 +342,13 @@ function start() {
 
 	function meter(index) {
 		const bars = [h('i'), h('i')]
-		meters.push(() => bars.forEach((b, i) => b.style.setProperty('--l', levelOf(levels[index * 2 + i] ?? null))))
-		return h('div', { class: 'meter', 'aria-hidden': 'true' }, ...bars)
+		const reading = h('span', { class: 'lv' })
+		meters.push(() => {
+			bars.forEach((b, i) => b.style.setProperty('--l', levelOf(levels[index * 2 + i] ?? null)))
+			const text = meterText(levels[index * 2], levels[index * 2 + 1])
+			if (reading.textContent !== text) reading.textContent = text
+		})
+		return h('div', { class: 'meter', 'aria-hidden': 'true' }, ...bars, reading)
 	}
 
 	// --- dialogs ---

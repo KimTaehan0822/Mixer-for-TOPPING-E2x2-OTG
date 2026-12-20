@@ -42,14 +42,14 @@ async fn main() {
 		world.lock().plugin = Plugin::Running;
 	}
 	world.lock().topping = Some(has("--topping"));
-	let (engine, _shared) = Engine::new(folders, Box::new(world), "ko-KR".into());
+	let (engine, shared) = Engine::new(folders, Box::new(world), "ko-KR".into());
 	let (tx, rx) = std::sync::mpsc::channel();
 	spawn(engine, rx);
 	let _ = tx.send(Msg::Dock(if has("--busy") { Dock::Busy(8757) } else { Dock::On(8757) }));
 
 	let listener = open_window_port().await.expect("a free port");
 	println!("http://{}/", listener.local_addr().expect("an address"));
-	tokio::spawn(serve(listener, tx.clone()));
+	tokio::spawn(serve(listener, tx.clone(), shared));
 	let mut t = 0.0f64;
 	loop {
 		for (i, group) in GROUPS.into_iter().enumerate() {

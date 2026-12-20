@@ -13,9 +13,9 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 
 #[derive(Clone, Default)]
-struct Plugin {
+pub struct Plugin {
 	/// path, Host, Origin, Content-Type, body
-	seen: Arc<Mutex<Vec<[String; 5]>>>,
+	pub seen: Arc<Mutex<Vec<[String; 5]>>>,
 	old: bool,
 	slow: bool,
 }
@@ -62,7 +62,7 @@ fn futures_util_stream(parts: Vec<Result<Bytes, std::convert::Infallible>>) -> i
 	S(parts.into())
 }
 
-async fn start(p: Plugin) -> u16 {
+pub async fn start(p: Plugin) -> u16 {
 	let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
 	let port = listener.local_addr().unwrap().port();
 	tokio::spawn(async move { axum::serve(listener, Router::new().fallback(plugin_answer).with_state(p)).await });

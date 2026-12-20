@@ -20,16 +20,20 @@ struct T {
 }
 impl T {
 	async fn new() -> Self {
-		let mut t = Self::engine();
+		Self::with(FakeWorld::new()).await
+	}
+	async fn with(w: FakeWorld) -> Self {
+		let mut t = Self::engine_with(w);
 		let listener = open_window_port().await.unwrap();
 		assert!(listener.local_addr().unwrap().ip().to_string() == "127.0.0.1");
 		t.port = listener.local_addr().unwrap().port();
-		tokio::spawn(serve(listener, t.engine.clone()));
+		tokio::spawn(serve(listener, t.engine.clone(), t.shared.clone()));
+		tokio::spawn(run_relay(t.shared.clone(), t.engine.clone()));
 		t
 	}
-	fn engine() -> Self {
+	fn engine_with(w: FakeWorld) -> Self {
 		let p = Place::new();
-		let (engine, shared) = Engine::new(p.folders.clone(), Box::new(FakeWorld::new()), "ko-KR".into());
+		let (engine, shared) = Engine::new(p.folders.clone(), Box::new(w), "ko-KR".into());
 		let (tx, rx) = std::sync::mpsc::channel();
 		spawn(engine, rx);
 		Self { port: 0, engine: tx, shared, _p: p }
@@ -295,4 +299,26 @@ async fn without_the_engine_a_command_fails_and_a_screen_ends() {
 	rx.recv().unwrap();
 	assert!(s.until("\r\n0\r\n\r\n").await, "the last chunk: the page sees the end and connects again");
 	assert_eq!(t.post(MUTE, &[]).await.status, 500);
+}
+
+#[tokio::test]
+async fn while_the_plugin_is_followed_commands_go_to_it_but_settings_stay_here() {
+	let plugin = super::relay::Plugin::default();
+	let port = super::relay::start(plugin.clone()).await;
+	let w = FakeWorld::new();
+	{
+		let mut w = w.lock();
+		(w.plugin, w.plugin_port) = (crate::world::Plugin::Running, Some(port));
+	}
+	let mut t = T::with(w).await;
+	timeout(Duration::from_secs(5), t.shared.wait_for(|s| s.relaying == Some(port))).await.unwrap().unwrap();
+	let vol = r#"{"op":"vol","kind":"output","channel":"out12","db":-20}"#;
+	let a = t.post(vol, &[]).await;
+	assert_eq!((a.status, a.json()), (409, json!({ "ok": false, "error": "not-loaded" })), "the plugin's answer");
+	assert!(plugin.seen.lock().unwrap().iter().any(|r| r[0] == "/command" && r[4] == vol));
+	let a = t.post(r#"{"op":"settings","language":"ja"}"#, &[]).await;
+	assert_eq!(a.status, 200);
+	assert!(!plugin.seen.lock().unwrap().iter().any(|r| r[4].contains("settings")));
+	// the checks of our own address stay first
+	assert_eq!(t.post(vol, &[("origin", "http://evil.example")]).await.status, 403);
 }

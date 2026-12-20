@@ -6,7 +6,7 @@ use e2x2_core::engine::{Engine, Msg, Shared, spawn};
 use e2x2_core::files::Folders;
 use e2x2_core::log::{log, log_to};
 use e2x2_core::settings::WindowPlace;
-use e2x2_core::web::{open_window_port, run_dock, serve};
+use e2x2_core::web::{open_window_port, run_dock, run_relay, serve};
 use e2x2_core::win::RealWorld;
 use std::error::Error;
 use std::sync::Mutex;
@@ -193,7 +193,8 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
 	let listener = tauri::async_runtime::block_on(open_window_port())?;
 	let port = listener.local_addr()?.port();
 	spawn(core, rx);
-	tauri::async_runtime::spawn(serve(listener, engine.clone()));
+	tauri::async_runtime::spawn(serve(listener, engine.clone(), shared.clone()));
+	tauri::async_runtime::spawn(run_relay(shared.clone(), engine.clone()));
 	tauri::async_runtime::spawn(run_dock(shared.clone(), engine.clone(), Duration::from_secs(3)));
 
 	let language = shared.borrow().language;

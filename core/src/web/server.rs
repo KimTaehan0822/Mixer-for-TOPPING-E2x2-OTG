@@ -1,6 +1,6 @@
 //! The mixer screen: a page on this computer only. Any web site open in a browser can send requests to a local port too,
 //! so every request must name our own Host, and a command our own Origin.
-use super::{Dock, QUEUE};
+use super::{Dock, QUEUE, forward};
 use crate::engine::{Msg, Shared};
 use crate::log::log;
 use axum::Router;
@@ -51,6 +51,7 @@ fn refuse(status: u16) -> Response {
 struct Server {
 	port: u16,
 	engine: Sender<Msg>,
+	shared: watch::Receiver<Shared>,
 	/// Ends when its sender is gone: the screens are closed then.
 	open: watch::Receiver<()>,
 }
@@ -94,7 +95,13 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
 async fn command(server: &Server, body: Body) -> Response {
 	let Ok(bytes) = to_bytes(body, MAX_BODY).await else { return refuse(413) };
 	let result = |status, v: Value| answer(status, "application/json", v.to_string());
-	let Ok(body) = serde_json::from_slice(&bytes) else { return result(400, json!({ "ok": false, "error": "bad-command" })) };
+	let Ok(body) = serde_json::from_slice::<Value>(&bytes) else { return result(400, json!({ "ok": false, "error": "bad-command" })) };
+	// the settings are this program's own; everything else is the plugin's while it is followed
+	let relaying = server.shared.borrow().relaying;
+	if let Some(port) = relaying.filter(|_| body["op"] != "settings") {
+		let (status, text) = forward(port, bytes).await;
+		return answer(if (100..600).contains(&status) { status } else { 500 }, "application/json", text);
+	}
 	let (reply, done) = oneshot::channel();
 	let _ = server.engine.send(Msg::Command(body, reply));
 	match done.await {
@@ -129,10 +136,10 @@ fn events(server: &Server) -> Response {
 }
 
 /// Runs until `stop` is done; then every connection ends as well.
-async fn serve_until(listener: TcpListener, engine: Sender<Msg>, stop: impl Future<Output = ()> + Send + 'static) {
+async fn serve_until(listener: TcpListener, engine: Sender<Msg>, shared: watch::Receiver<Shared>, stop: impl Future<Output = ()> + Send + 'static) {
 	let Ok(port) = listener.local_addr().map(|a| a.port()) else { return };
 	let (keep, open) = watch::channel(());
-	let router = Router::new().fallback(handle).with_state(Server { port, engine, open });
+	let router = Router::new().fallback(handle).with_state(Server { port, engine, shared, open });
 	let stop = async move {
 		stop.await;
 		drop(keep);
@@ -142,8 +149,8 @@ async fn serve_until(listener: TcpListener, engine: Sender<Msg>, stop: impl Futu
 	}
 }
 
-pub async fn serve(listener: TcpListener, engine: Sender<Msg>) {
-	serve_until(listener, engine, std::future::pending()).await;
+pub async fn serve(listener: TcpListener, engine: Sender<Msg>, shared: watch::Receiver<Shared>) {
+	serve_until(listener, engine, shared, std::future::pending()).await;
 }
 
 /// The window has a port of its own, so it works whatever happens to the one for OBS docks.
@@ -165,11 +172,11 @@ pub async fn run_dock(mut shared: watch::Receiver<Shared>, engine: Sender<Msg>, 
 			Ok(listener) => {
 				told_busy = None;
 				let _ = engine.send(Msg::Dock(Dock::On(port)));
-				let mut shared = shared.clone();
+				let mut watching = shared.clone();
 				let moved = async move {
-					other_port(&mut shared, port).await;
+					other_port(&mut watching, port).await;
 				};
-				serve_until(listener, engine.clone(), moved).await;
+				serve_until(listener, engine.clone(), shared.clone(), moved).await;
 			}
 			Err(e) => {
 				if told_busy.replace(port) != Some(port) {

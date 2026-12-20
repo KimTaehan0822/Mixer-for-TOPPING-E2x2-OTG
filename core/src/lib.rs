@@ -4,6 +4,7 @@ pub mod app_block;
 pub mod autosave;
 pub mod connection;
 pub mod device;
+pub mod engine;
 pub mod files;
 pub mod log;
 pub mod protocol;

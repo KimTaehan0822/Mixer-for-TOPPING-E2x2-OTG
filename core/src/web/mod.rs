@@ -1,7 +1,11 @@
 //! The mixer screen's side of the program: commands from the page and what the page gets.
 mod commands;
+mod hub;
+mod server;
 mod view;
 pub use commands::*;
+pub use hub::*;
+pub use server::*;
 pub use view::*;
 
 use crate::app_block::AppGuard;

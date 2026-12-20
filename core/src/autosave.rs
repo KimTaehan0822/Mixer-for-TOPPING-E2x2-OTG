@@ -79,9 +79,9 @@ impl Autosave {
 		}
 	}
 
-	/// Saves what still waits.
-	pub fn stop(&mut self, loaded: bool, s: &MixerState, folders: &[PathBuf; 2]) {
-		if self.due.is_some() {
+	/// Saves what still waits, also a change that no tick has seen.
+	pub fn stop(&mut self, rev: u64, loaded: bool, s: &MixerState, folders: &[PathBuf; 2]) {
+		if self.due.is_some() || rev != self.seen {
 			self.flush(loaded, s, folders, false);
 		}
 	}

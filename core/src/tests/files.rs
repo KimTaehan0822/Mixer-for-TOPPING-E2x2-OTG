@@ -52,11 +52,11 @@ fn stopping_saves_what_is_pending_and_discard_drops_it() {
 	let mut a = Autosave::new(0);
 	a.tick(1, true, &with_vol(1.0), &p.folders.own, 0);
 	a.discard();
-	a.stop(true, &with_vol(1.0), &p.folders.own);
+	a.stop(1, true, &with_vol(1.0), &p.folders.own);
 	a.tick(1, true, &with_vol(1.0), &p.folders.own, 5000);
 	assert_eq!(vols(&p), [None, None]);
 	a.tick(2, true, &with_vol(7.0), &p.folders.own, 6000);
-	a.stop(true, &with_vol(7.0), &p.folders.own);
+	a.stop(2, true, &with_vol(7.0), &p.folders.own);
 	assert_eq!(vols(&p), [Some(7.0), Some(7.0)]);
 }
 

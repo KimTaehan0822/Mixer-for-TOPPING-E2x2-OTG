@@ -52,9 +52,11 @@ When on, the TOPPING app is closed whenever it starts and does not start with Wi
 
 ## Together with the Stream Deck plugin
 
-While the [Controller for TOPPING E2x2 OTG](https://github.com/KimTaehan0822/streamdeck-TOPPING-E2x2-OTG-Controller) plugin runs, the mixer leaves the device to it and waits. Five seconds after the plugin stops, the mixer goes on with the plugin's last values.
+While the [Controller for TOPPING E2x2 OTG](https://github.com/KimTaehan0822/streamdeck-TOPPING-E2x2-OTG-Controller) plugin runs, the mixer leaves the device to it and **works together with it.** "Working with the Stream Deck plugin" shows at the top of the window. Changes made in the mixer window or the OBS dock go through the plugin to the device and show on the Stream Deck keys at once, and changes made on Stream Deck show in the mixer window at once. Five seconds after the plugin stops, the mixer goes on with the plugin's last values.
 
-- **The plugin does not know what you changed in the mixer.** When it starts again, its own values return. To keep the mixer's values, close the TOPPING app and **save to the workspace that the app opens** before you start the plugin.
+- Working together needs plugin **2.0.0 or later.** With an older one, a notice asks you to update it, and the mixer window cannot change anything until the plugin stops.
+- If another program uses the port of the plugin's mixer screen, a notice says the two cannot work together. Change the port in the plugin's settings in Stream Deck.
+- The mixer's own settings (language, OBS dock port, start with Windows) are changed by the mixer itself, also while it works with the plugin.
 - When the plugin starts, both may have the device open for about a second.
 - If the plugin ran while the mixer was closed and nothing was changed in it, the mixer cannot know. It then uses the values saved last.
 

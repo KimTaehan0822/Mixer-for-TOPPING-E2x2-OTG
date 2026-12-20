@@ -1,0 +1,5 @@
+* text=auto eol=lf
+core/tests/fixtures/** -text
+*.ico binary
+*.png binary
+*.icns binary

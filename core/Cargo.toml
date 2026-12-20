@@ -1,0 +1,31 @@
+[package]
+name = "e2x2-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# FakeWorld for the demo example; tests always have it
+fake = []
+# never writes a 48V report (always so in debug builds)
+no-48v = []
+
+[dependencies]
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+encoding_rs = "=0.8.44"
+hidapi = "=2.6.7"
+serde = { version = "=1.0.230", features = ["derive"] }
+# float_roundtrip: without it the last digit of a decimal can differ from JavaScript's
+serde_json = { version = "=1.0.157", features = ["preserve_order", "float_roundtrip"] }
+tokio = { version = "=1.54.2", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+windows-sys = { version = "=0.61.2", features = [
+	"Wdk_System_Threading",
+	"Win32_Foundation",
+	"Win32_System_Diagnostics_ToolHelp",
+	"Win32_System_Threading",
+] }
+winreg = "=0.56.0"
+
+[dev-dependencies]
+tempfile = "=3.27.0"

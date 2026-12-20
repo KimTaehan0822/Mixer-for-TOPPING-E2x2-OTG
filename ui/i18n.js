@@ -60,7 +60,7 @@ export const TEXT = {
 	solo: ['솔로', 'Solo', 'ソロ'],
 	phase: ['위상 Ø', 'Phase Ø', '位相 Ø'],
 	pan: ['Pan (좌우)', 'Pan', 'Pan (左右)'],
-	monitor: ['모니터', 'Direct monitor', 'ダイレクトモニター'],
+	monitor: ['모니터링', 'Direct monitor', 'ダイレクトモニター'],
 	confirm48: ['48V를 켤까요?', 'Turn 48V on?', '48V をオンにしますか?'],
 	hpGain: ['헤드폰 게인', 'Headphone gain', 'ヘッドホンゲイン'],
 	dbHint: ['dB를 적고 Enter. 무음은 -inf', 'Type dB and press Enter. -inf is silence', 'dB を入力して Enter。無音は -inf'],
